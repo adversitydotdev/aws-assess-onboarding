@@ -1,0 +1,65 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: >-
+  Client-deployed read-only IAM audit role for Adversity AWS security assessments.
+  Enforces least-privilege SecurityAudit + ViewOnlyAccess with mandatory ExternalId
+  confused-deputy protection and 1-hour max session duration.
+
+Metadata:
+  AWSToolsMetrics:
+    AWSAgentToolkit: aws-cloudformation@3
+
+Parameters:
+  AssessorPrincipalArn:
+    Type: String
+    AllowedPattern: "^arn:aws[a-z-]*:iam::[0-9]{12}:(role|root).*$"
+    ConstraintDescription: Must be a valid IAM role or account root ARN in the assessor AWS account.
+    Description: IAM role or account ARN authorized to assume this read-only audit role.
+
+  ExternalId:
+    Type: String
+    MinLength: 16
+    MaxLength: 128
+    NoEcho: true
+    Description: Unique confused-deputy ExternalId shared out-of-band with the assessor.
+
+  MaxSessionDurationSeconds:
+    Type: Number
+    Default: 3600
+    MinValue: 3600
+    MaxValue: 14400
+    Description: Maximum STS session duration in seconds (3600s required for chained role assumptions).
+
+Resources:
+  ClientReadOnlyAuditRole:
+    Type: AWS::IAM::Role
+    Metadata:
+      com.aws.cloudformation.Context:
+        why: Grants Adversity read-only metadata visibility for automated posture, IAM, and exposure scanning without write access.
+        must: Require sts:ExternalId in trust policy and attach only AWS managed read-only audit policies.
+    Properties:
+      Description: Read-only AWS security assessment role for Adversity engagement
+      MaxSessionDuration: !Ref MaxSessionDurationSeconds
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Sid: AllowAssessorAssumeWithExternalId
+            Effect: Allow
+            Principal:
+              AWS: !Ref AssessorPrincipalArn
+            Action: sts:AssumeRole
+            Condition:
+              StringEquals:
+                sts:ExternalId: !Ref ExternalId
+      ManagedPolicyArns:
+        - !Sub "arn:${AWS::Partition}:iam::aws:policy/SecurityAudit"
+        - !Sub "arn:${AWS::Partition}:iam::aws:policy/job-function/ViewOnlyAccess"
+      Tags:
+        - Key: Purpose
+          Value: SecurityAssessmentReadOnly
+        - Key: ManagedBy
+          Value: aws-assess
+
+Outputs:
+  AuditRoleArn:
+    Description: Pass this ARN as TargetRoleArn when deploying assessment-enclave.yaml
+    Value: !GetAtt ClientReadOnlyAuditRole.Arn
