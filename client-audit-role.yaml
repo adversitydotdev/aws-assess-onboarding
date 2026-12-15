@@ -29,6 +29,16 @@ Parameters:
     MaxValue: 14400
     Description: Maximum STS session duration in seconds (3600s required for chained role assumptions).
 
+  RoleName:
+    Type: String
+    Default: ""
+    AllowedPattern: "^$|^[\\w+=,.@-]{1,64}$"
+    ConstraintDescription: Leave blank for auto-generated name, or provide a valid IAM role name (recommended for multi-account StackSets, e.g. AdversityReadOnlyAudit).
+    Description: Optional fixed IAM role name (useful when deploying via AWS Organizations StackSets).
+
+Conditions:
+  HasCustomRoleName: !Not [!Equals [!Ref RoleName, ""]]
+
 Resources:
   ClientReadOnlyAuditRole:
     Type: AWS::IAM::Role
@@ -37,6 +47,7 @@ Resources:
         why: Grants Adversity read-only metadata visibility for automated posture, IAM, and exposure scanning without write access.
         must: Require sts:ExternalId in trust policy and attach only AWS managed read-only audit policies.
     Properties:
+      RoleName: !If [HasCustomRoleName, !Ref RoleName, !Ref AWS::NoValue]
       Description: Read-only AWS security assessment role for Adversity engagement
       MaxSessionDuration: !Ref MaxSessionDurationSeconds
       AssumeRolePolicyDocument:
