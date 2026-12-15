@@ -9,28 +9,29 @@ Public, client-auditable AWS CloudFormation template used to grant [Adversity](h
   - `arn:aws:iam::aws:policy/SecurityAudit`
   - `arn:aws:iam::aws:policy/job-function/ViewOnlyAccess`
 - **Zero write or destructive permissions**
-- **Mandatory confused-deputy protection:** trust policy strictly requires the unique `ExternalId` shared for your engagement and only trusts the specified `AssessorPrincipalArn`.
+- **Single-tenant role pinning (`aws:PrincipalArn`) + `sts:ExternalId`:** trust policy strictly restricts assumption to your dedicated per-engagement enclave role ARN (`aws-assess-<client-slug>-enclave`) and requires the unique engagement `ExternalId`. No other user, admin, or client enclave in Adversity's AWS account can assume the role.
 - **Short-lived STS sessions:** capped at 1 hour (`MaxSessionDuration: 3600` by default).
 
 ## Deployment
 
-Use the pre-filled AWS Console **Quick-Create Stack** link provided in your Adversity onboarding email, or deploy manually with AWS CLI:
+Use the pre-filled AWS Console **Quick-Create Stack** link provided in your Adversity welcome email, or deploy manually with AWS CLI:
 
 ```bash
 aws cloudformation deploy \
   --stack-name adversity-readonly-audit \
   --template-file client-audit-role.yaml \
-  --capabilities CAPABILITY_IAM \
+  --capabilities CAPABILITY_NAMED_IAM \
   --parameter-overrides \
-    AssessorPrincipalArn="<provided-by-adversity>" \
+    AssessorAccountId="<12-digit-adversity-account-id>" \
+    AssessorRoleArn="<exact-enclave-role-arn>" \
     ExternalId="<unique-engagement-external-id>"
 ```
 
-Once the stack reaches `CREATE_COMPLETE`, share the `AuditRoleArn` value from the stack's **Outputs** tab with your assessor.
+For multi-account AWS Organizations environments, deploy once via **CloudFormation StackSets** across target OUs with `RoleName=AdversityReadOnlyAudit` and `CAPABILITY_NAMED_IAM`.
 
 ## Revoking Access at Closeout
 
-Delete the `adversity-readonly-audit` CloudFormation stack at any time to immediately remove the role and revoke all access:
+Delete the `adversity-readonly-audit` CloudFormation stack (or StackSet) at any time to immediately remove the role and revoke all access:
 
 ```bash
 aws cloudformation delete-stack --stack-name adversity-readonly-audit

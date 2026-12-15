@@ -1,19 +1,25 @@
 AWSTemplateFormatVersion: "2010-09-09"
 Description: >-
   Client-deployed read-only IAM audit role for Adversity AWS security assessments.
-  Enforces least-privilege SecurityAudit + ViewOnlyAccess with mandatory ExternalId
-  confused-deputy protection and 1-hour max session duration.
+  Enforces least-privilege SecurityAudit + ViewOnlyAccess pinned strictly to a single
+  per-engagement enclave role via aws:PrincipalArn and mandatory sts:ExternalId.
 
 Metadata:
   AWSToolsMetrics:
     AWSAgentToolkit: aws-cloudformation@3
 
 Parameters:
-  AssessorPrincipalArn:
+  AssessorAccountId:
     Type: String
-    AllowedPattern: "^arn:aws[a-z-]*:iam::[0-9]{12}:(role|root).*$"
-    ConstraintDescription: Must be a valid IAM role or account root ARN in the assessor AWS account.
-    Description: IAM role or account ARN authorized to assume this read-only audit role.
+    AllowedPattern: "^[0-9]{12}$"
+    ConstraintDescription: Must be a 12-digit AWS account ID.
+    Description: 12-digit AWS account ID hosting the Adversity single-tenant assessment enclave.
+
+  AssessorRoleArn:
+    Type: String
+    AllowedPattern: "^arn:aws[a-z-]*:iam::[0-9]{12}:role/[\\w+=,.@/-]+$"
+    ConstraintDescription: Must be a specific IAM role ARN (never an account :root ARN).
+    Description: Exact per-engagement enclave IAM role ARN permitted to assume this audit role.
 
   ExternalId:
     Type: String
@@ -45,7 +51,7 @@ Resources:
     Metadata:
       com.aws.cloudformation.Context:
         why: Grants Adversity read-only metadata visibility for automated posture, IAM, and exposure scanning without write access.
-        must: Require sts:ExternalId in trust policy and attach only AWS managed read-only audit policies.
+        must: Pin trust policy to both sts:ExternalId and exact per-tenant aws:PrincipalArn; attach only AWS managed read-only audit policies.
     Properties:
       RoleName: !If [HasCustomRoleName, !Ref RoleName, !Ref AWS::NoValue]
       Description: Read-only AWS security assessment role for Adversity engagement
@@ -53,14 +59,15 @@ Resources:
       AssumeRolePolicyDocument:
         Version: "2012-10-17"
         Statement:
-          - Sid: AllowAssessorAssumeWithExternalId
+          - Sid: AllowOnlyDedicatedEnclaveRoleWithExternalId
             Effect: Allow
             Principal:
-              AWS: !Ref AssessorPrincipalArn
+              AWS: !Sub "arn:${AWS::Partition}:iam::${AssessorAccountId}:root"
             Action: sts:AssumeRole
             Condition:
               StringEquals:
                 sts:ExternalId: !Ref ExternalId
+                aws:PrincipalArn: !Ref AssessorRoleArn
       ManagedPolicyArns:
         - !Sub "arn:${AWS::Partition}:iam::aws:policy/SecurityAudit"
         - !Sub "arn:${AWS::Partition}:iam::aws:policy/job-function/ViewOnlyAccess"
@@ -72,5 +79,5 @@ Resources:
 
 Outputs:
   AuditRoleArn:
-    Description: Pass this ARN as TargetRoleArn when deploying assessment-enclave.yaml
+    Description: Pass this ARN in TargetRoleArns when deploying assessment-enclave.yaml
     Value: !GetAtt ClientReadOnlyAuditRole.Arn
